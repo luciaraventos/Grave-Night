@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 99dc644111050ac4f96443b303d24fb6, type: 3}
+  m_Name: Arco
+  m_EditorClassIdentifier: Assembly-CSharp::GraveNight.Weapons.WeaponData
+  type: 1
+  displayName: Arco
+  icon: {fileID: 0}
+  maxUses: 3
+  cooldown: 0.7
+  discardWhenEmpty: 0
+  stunDuration: 2.5
+  range: 0
+  useNoiseRadius: 3
+  impactNoiseRadius: 4
+  projectilePrefab: {fileID: 3255346875162523709, guid: 22586b2924eaa684b96bfad44af46bdd, type: 3}
+  projectileSpeed: 30
+  throwArc: 0

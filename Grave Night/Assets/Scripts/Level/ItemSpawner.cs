@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
-using GraveNight.Interaction;
 using UnityEngine;
 using Random = UnityEngine.Random;
 
 namespace GraveNight.Level
 {
+    // Dentro del namespace: así "Pickup" es GraveNight.Interaction.Pickup y no la clase
+    // Pickup (sin namespace) que trae la plantilla de Unity.
+    using GraveNight.Interaction;
+
     /// <summary>
     /// Prepara cada partida: genera el código del candado, coloca el post-it
     /// en una posición aleatoria y reparte los objetos (llave escondida, pilas,

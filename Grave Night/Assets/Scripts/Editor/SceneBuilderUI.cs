@@ -28,6 +28,9 @@ namespace GraveNight.EditorTools
             "WASD mover · Ratón mirar · Shift correr · Ctrl agacharse · E interactuar\n" +
             "Clic atacar · F linterna · Rueda / Tab / Q cambiar arma · Esc / P pausa";
 
+        /// <summary>Créditos de los assets del tema visual (se añaden al menú).</summary>
+        public static string ExtraCredits = "";
+
         private static Sprite uiSprite;
         private static Sprite knob;
         private static TMP_DefaultControls.Resources tmpResources;
@@ -202,8 +205,10 @@ namespace GraveNight.EditorTools
             Slider sensitivity = MakeSlider(t, "Sensibilidad", new Vector2(0f, -185f), 0.1f, 3f, 1f);
 
             Label(t, "Controles", ControlsHelp, 24, DimText, TextAlignmentOptions.Center, Center, new Vector2(0f, -320f), new Vector2(1600f, 100f));
-            Label(t, "Creditos", "Lucía Raventós · Manuel O'Shanahan — Paradigmas y Técnicas de Programación (ICAI)", 22, DimText,
-                TextAlignmentOptions.Center, new Vector2(0.5f, 0f), new Vector2(0f, 20f), new Vector2(1600f, 40f));
+            string credits = "Lucía Raventós · Manuel O'Shanahan — Paradigmas y Técnicas de Programación (ICAI)";
+            if (!string.IsNullOrEmpty(ExtraCredits)) credits += "\n" + ExtraCredits;
+            Label(t, "Creditos", credits, 22, DimText, TextAlignmentOptions.Center,
+                new Vector2(0.5f, 0f), new Vector2(0f, 20f), new Vector2(1600f, 70f));
 
             new Props(menu).Ref("playButton", play).Ref("quitButton", quit).Ref("volumeSlider", volume).Ref("sensitivitySlider", sensitivity).Apply();
             return menu;

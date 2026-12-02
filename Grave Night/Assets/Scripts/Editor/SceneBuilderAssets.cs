@@ -40,6 +40,7 @@ namespace GraveNight.EditorTools
         public static Material Ground, Path, Stone, DarkStone, Wall, Wood, DarkWood, Bark, Metal, Rust, Brass;
         public static Material TractorPaint, Tire, Dress, Shawl, Skin, Hair, Eyes, Lantern, Window;
         public static Material Gold, Battery, Ceramic, HeelRed, Feather, PostIt, Roof;
+        public static Material GroundOuter;
 
         public static void Load()
         {
@@ -70,6 +71,46 @@ namespace GraveNight.EditorTools
             Feather = Mat("Pluma", new Color(0.85f, 0.85f, 0.80f), 0.1f, new Color(0.12f, 0.12f, 0.12f));
             PostIt = Mat("PostIt", new Color(1.0f, 0.92f, 0.35f), 0.1f, new Color(0.55f, 0.5f, 0.12f));
             Roof = Mat("Tejado", new Color(0.12f, 0.11f, 0.11f));
+            GroundOuter = Ground;
+        }
+
+        /// <summary>
+        /// Sustituye los materiales del nivel por los del tema visual (si están puestos).
+        /// Los objetos recogibles conservan los suyos. El suelo se copia con la textura repetida
+        /// para que no se vea estirada en 50 m.
+        /// </summary>
+        public static void ApplyTheme(SceneTheme theme)
+        {
+            if (theme == null) return;
+            if (theme.piedra != null)
+            {
+                Stone = theme.piedra;
+                DarkStone = theme.piedra;
+                Wall = theme.piedra;
+            }
+            if (theme.madera != null)
+            {
+                Wood = theme.madera;
+                DarkWood = theme.madera;
+            }
+            if (theme.suelo != null)
+            {
+                float tile = Mathf.Max(0.5f, theme.tamanoTexturaSuelo);
+                Ground = TiledCopy(theme.suelo, "SueloTema", (Layout.Half * 2f + 1f) / tile);
+                GroundOuter = TiledCopy(theme.suelo, "SueloTemaExterior", 140f / tile);
+            }
+        }
+
+        private static Material TiledCopy(Material source, string name, float repeat)
+        {
+            string path = SceneBuilder.MaterialsFolder + "/" + name + ".mat";
+            AssetDatabase.DeleteAsset(path);
+            Material copy = new Material(source);
+            Vector2 scale = new Vector2(repeat, repeat);
+            if (copy.HasProperty("_BaseMap")) copy.SetTextureScale("_BaseMap", scale);
+            if (copy.HasProperty("_MainTex")) copy.SetTextureScale("_MainTex", scale);
+            AssetDatabase.CreateAsset(copy, path);
+            return copy;
         }
 
         private static Material Mat(string name, Color color, float smoothness = 0.1f, Color? emission = null)

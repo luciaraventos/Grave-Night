@@ -43,7 +43,7 @@ namespace GraveNight.EditorTools
             camera.fieldOfView = 70f;
             camera.nearClipPlane = 0.05f;
             camera.farClipPlane = 90f;
-            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.clearFlags = CameraClearFlags.Skybox; // cielo nocturno; si no hay, se ve el color de fondo
             camera.backgroundColor = SceneBuilder.FogColor;
             cameraObject.AddComponent<AudioListener>();
 

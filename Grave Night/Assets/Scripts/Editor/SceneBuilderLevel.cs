@@ -86,6 +86,14 @@ namespace GraveNight.EditorTools
         public static readonly Vector3[] BatPoints = { new Vector3(-6.5f, 0.02f, -18f), new Vector3(20.5f, 0.02f, -13f) };
         public static readonly Vector3[] BowPoints = { new Vector3(-12f, 0.02f, -2.5f), new Vector3(21f, 0.02f, 12f) };
         public static readonly Vector3[] HeelPoints = { new Vector3(3f, 0.02f, -19f), new Vector3(-8f, 0.02f, -12.5f), new Vector3(10f, 0.02f, -2.5f) };
+        /// <summary>Sitios para la decoración del tema (pegados a muros y esquinas, fuera de los pasillos).</summary>
+        public static readonly Vector3[] DecorPoints =
+        {
+            new Vector3(-24f, 0f, -24f), new Vector3(24f, 0f, -10f), new Vector3(24f, 0f, 14f), new Vector3(-24f, 0f, -14f),
+            new Vector3(9f, 0f, -23.5f), new Vector3(-9f, 0f, -23.5f), new Vector3(5f, 0f, 23.8f), new Vector3(-14f, 0f, 23.8f),
+            new Vector3(19f, 0f, -23.5f), new Vector3(-24f, 0f, 22f), new Vector3(10.5f, 0f, 7.5f), new Vector3(-21.5f, 0f, 14f)
+        };
+
         public static readonly Vector3[] UrnPoints = { new Vector3(18.5f, 0.12f, 18.8f), new Vector3(-4f, 0.02f, 10f) };
     }
 
@@ -99,11 +107,17 @@ namespace GraveNight.EditorTools
         public Vector3 TractorKeyPosition;
         public Transform PostItContainer;
         public readonly List<Transform> PostItPoints = new List<Transform>();
+        public readonly List<Light> LampLights = new List<Light>();   // farolas: parpadeo con apagones
+        public Light HutLight;
+        public Light CandleLight;
     }
 
     internal static class LevelBuilder
     {
         private const int NotWalkableArea = 1;
+
+        /// <summary>Tema visual (modelos y materiales de un paquete). Puede estar vacío.</summary>
+        public static SceneTheme Theme;
 
         public static LevelRefs BuildLevel()
         {
@@ -121,12 +135,12 @@ namespace GraveNight.EditorTools
             BuildWalls(refs.LevelRoot);
             BuildGate(refs.LevelRoot);
             BuildMausoleum(refs.LevelRoot, refs);
-            BuildHut(refs.LevelRoot);
+            BuildHut(refs.LevelRoot, refs);
             BuildTractor(refs.LevelRoot);
             BuildGraves(refs.LevelRoot, refs);
             BuildHidingSpots(refs.LevelRoot);
             BuildTrees(refs.LevelRoot);
-            BuildLampPosts(refs.LevelRoot);
+            BuildLampPosts(refs.LevelRoot, refs);
 
             // Puntos extra para el post-it: pared de la caseta y fachada del mausoleo.
             Transform postIts = refs.PostItContainer;
@@ -146,10 +160,33 @@ namespace GraveNight.EditorTools
         private static void BuildDecoration()
         {
             Transform deco = Build.Empty("Decorado", null, Vector3.zero);
-            Build.Prim(PrimitiveType.Cube, "SueloExterior", deco, new Vector3(0f, -0.12f, 0f), new Vector3(140f, 0.2f, 140f), Palette.Ground);
+            Build.Prim(PrimitiveType.Cube, "SueloExterior", deco, new Vector3(0f, -0.12f, 0f), new Vector3(140f, 0.2f, 140f), Palette.GroundOuter);
             Build.Prim(PrimitiveType.Cube, "CaminoCentral", deco, new Vector3(0f, 0.005f, 0f), new Vector3(3f, 0.02f, 49f), Palette.Path, false);
             Build.Prim(PrimitiveType.Cube, "CaminoTransversal", deco, new Vector3(0f, 0.006f, 0f), new Vector3(49f, 0.02f, 3f), Palette.Path, false);
             Build.Prim(PrimitiveType.Cube, "CaminoMausoleo", deco, new Vector3(9f, 0.007f, 12f), new Vector3(16f, 0.02f, 1.6f), Palette.Path, false);
+
+            // Bosque muerto alrededor del recinto: se ve entre los barrotes y a través de la niebla.
+            Transform forest = Build.Empty("BosqueExterior", deco, Vector3.zero);
+            System.Random random = new System.Random(31);
+            for (int i = 0; i < 48; i++)
+            {
+                double angle = random.NextDouble() * System.Math.PI * 2.0;
+                float radius = 29f + (float)random.NextDouble() * 20f;
+                Vector3 position = new Vector3((float)System.Math.Cos(angle) * radius, 0f, (float)System.Math.Sin(angle) * radius);
+                BuildTree(forest, "ArbolBosque_" + (i + 1), position, random, false);
+            }
+
+            // Objetos de ambiente del tema (sin colisión; no entran en el NavMesh).
+            if (Theme != null)
+            {
+                Transform props = Build.Empty("DecoracionTema", deco, Vector3.zero);
+                for (int i = 0; i < Layout.DecorPoints.Length; i++)
+                {
+                    GameObject model = SceneTheme.Pick(Theme.decoracion, random);
+                    if (model == null) break;
+                    Build.PlaceModel(model, "Decoracion_" + (i + 1), props, Layout.DecorPoints[i], random.Next(0, 360), 0f);
+                }
+            }
         }
 
         private static void BuildWalls(Transform parent)
@@ -158,15 +195,28 @@ namespace GraveNight.EditorTools
             float h = Layout.WallHeight, t = Layout.WallThickness, edge = Layout.Half + t * 0.5f, len = Layout.Half * 2f + t * 2f;
             float y = h * 0.5f;
 
-            Build.Prim(PrimitiveType.Cube, "MuroNorte", walls, new Vector3(0f, y, edge), new Vector3(len, h, t), Palette.Wall);
-            Build.Prim(PrimitiveType.Cube, "MuroOeste", walls, new Vector3(-edge, y, 0f), new Vector3(t, h, len), Palette.Wall);
-            Build.Prim(PrimitiveType.Cube, "MuroEste", walls, new Vector3(edge, y, 0f), new Vector3(t, h, len), Palette.Wall);
+            // Los muros son invisibles: solo bloquean el paso (y la vista). Lo que se ve es la verja de hierro.
+            InvisibleWall(walls, "MuroNorte", new Vector3(0f, y, edge), new Vector3(len, h, t));
+            InvisibleWall(walls, "MuroOeste", new Vector3(-edge, y, 0f), new Vector3(t, h, len));
+            InvisibleWall(walls, "MuroEste", new Vector3(edge, y, 0f), new Vector3(t, h, len));
 
             // Muro sur partido por la verja (hueco de 4 m entre los pilares).
             float pieceLength = edge - 2.8f;
             float pieceCenter = 2.8f + pieceLength * 0.5f;
-            Build.Prim(PrimitiveType.Cube, "MuroSurOeste", walls, new Vector3(-pieceCenter, y, -edge), new Vector3(pieceLength, h, t), Palette.Wall);
-            Build.Prim(PrimitiveType.Cube, "MuroSurEste", walls, new Vector3(pieceCenter, y, -edge), new Vector3(pieceLength, h, t), Palette.Wall);
+            InvisibleWall(walls, "MuroSurOeste", new Vector3(-pieceCenter, y, -edge), new Vector3(pieceLength, h, t));
+            InvisibleWall(walls, "MuroSurEste", new Vector3(pieceCenter, y, -edge), new Vector3(pieceLength, h, t));
+
+            Transform fence = Build.Empty("Valla", walls, Vector3.zero);
+            float far = edge + t * 0.5f;
+            Vector3[,] segments =
+            {
+                { new Vector3(-far, 0f, edge), new Vector3(far, 0f, edge) },
+                { new Vector3(-edge, 0f, -far), new Vector3(-edge, 0f, far) },
+                { new Vector3(edge, 0f, -far), new Vector3(edge, 0f, far) },
+                { new Vector3(-far, 0f, -edge), new Vector3(-2.8f, 0f, -edge) },
+                { new Vector3(2.8f, 0f, -edge), new Vector3(far, 0f, -edge) }
+            };
+            for (int i = 0; i < segments.GetLength(0); i++) FenceSegment(fence, segments[i, 0], segments[i, 1]);
 
             for (int side = -1; side <= 1; side += 2)
             {
@@ -187,6 +237,23 @@ namespace GraveNight.EditorTools
             block.center = new Vector3(0f, 1.5f, 0f);
 
             Transform t = gate.transform;
+            if (Theme != null && Theme.verja != null)
+            {
+                // Se mide primero para girarla si su lado largo va en Z (la verja debe ir a lo ancho, en X).
+                GameObject probe = Build.PlaceModel(Theme.verja, "Medida", null, Vector3.zero, 0f, 3f);
+                if (probe != null)
+                {
+                    Bounds bounds;
+                    Build.TryGetBounds(probe, out bounds);
+                    Object.DestroyImmediate(probe);
+                    float extraYaw = bounds.size.z > bounds.size.x ? 90f : 0f;
+
+                    GameObject model = Build.PlaceModel(Theme.verja, "ModeloVerja", t, t.position, extraYaw + Theme.giroModelos, 3f);
+                    Build.FitFootprint(model, t.position, 4.4f, 0.8f);
+                    gate.AddComponent<Gate>();
+                    return;
+                }
+            }
             for (int i = 0; i < 15; i++)
             {
                 float x = -1.75f + i * 0.25f;
@@ -228,7 +295,7 @@ namespace GraveNight.EditorTools
             Build.Prim(PrimitiveType.Cube, "Altar", m, new Vector3(0f, 0.6f, 1.9f), new Vector3(1.8f, 1f, 0.8f), Palette.Stone);
             Build.Prim(PrimitiveType.Cylinder, "Vela1", m, new Vector3(-0.6f, 1.2f, 1.95f), new Vector3(0.05f, 0.1f, 0.05f), Palette.Lantern, false);
             Build.Prim(PrimitiveType.Cylinder, "Vela2", m, new Vector3(0.6f, 1.2f, 1.95f), new Vector3(0.05f, 0.1f, 0.05f), Palette.Lantern, false);
-            Build.PointLight("LuzVelas", m, new Vector3(0f, 1.6f, 1.5f), new Color(1f, 0.6f, 0.3f), 2.5f, 6f);
+            refs.CandleLight = Build.PointLight("LuzVelas", m, new Vector3(0f, 1.6f, 1.5f), new Color(1f, 0.6f, 0.3f), 2.5f, 6f);
             refs.TractorKeyPosition = Layout.MausoleumCenter + new Vector3(0f, 1.105f, 1.9f);
 
             // Puerta: la bisagra está en el borde oeste del hueco y gira hacia dentro.
@@ -259,7 +326,7 @@ namespace GraveNight.EditorTools
         }
 
         /// <summary>Caseta del guarda (donde aparece la abuela). Bloque cerrado, solo decorado.</summary>
-        private static void BuildHut(Transform parent)
+        private static void BuildHut(Transform parent, LevelRefs refs)
         {
             Transform h = Build.Empty("CasetaGuarda", parent, Layout.HutCenter);
             Build.Prim(PrimitiveType.Cube, "Cuerpo", h, new Vector3(0f, 1.5f, 0f), new Vector3(6f, 3f, 5f), Palette.Wood);
@@ -270,7 +337,7 @@ namespace GraveNight.EditorTools
             Build.Prim(PrimitiveType.Cube, "Ventana1", h, new Vector3(1.8f, 1.8f, -2.53f), new Vector3(0.8f, 0.6f, 0.05f), Palette.Window, false);
             Build.Prim(PrimitiveType.Cube, "Ventana2", h, new Vector3(-1.8f, 1.8f, -2.53f), new Vector3(0.8f, 0.6f, 0.05f), Palette.Window, false);
             Build.Prim(PrimitiveType.Cube, "Farol", h, new Vector3(0f, 2.55f, -2.65f), new Vector3(0.22f, 0.3f, 0.22f), Palette.Lantern, false);
-            Build.PointLight("LuzCaseta", h, new Vector3(0f, 2.5f, -3.2f), new Color(1f, 0.65f, 0.35f), 4f, 8f);
+            refs.HutLight = Build.PointLight("LuzCaseta", h, new Vector3(0f, 2.5f, -3.2f), new Color(1f, 0.65f, 0.35f), 4f, 8f);
         }
 
         /// <summary>Tractor abandonado (final 2). Un solo collider en la raíz.</summary>
@@ -327,6 +394,10 @@ namespace GraveNight.EditorTools
                 float yaw = forPostIt ? 0f : (float)(random.NextDouble() * 8.0 - 4.0);
 
                 Transform grave = Build.Empty("Lapida_" + i, graves, new Vector3(p.x, 0f, p.y), yaw);
+
+                GameObject source = Theme != null ? SceneTheme.Pick(Theme.lapidas, random) : null;
+                if (source != null && PlaceGraveModel(source, grave, yaw, forPostIt, i, refs)) continue;
+
                 Build.Prim(PrimitiveType.Cube, "Base", grave, new Vector3(0f, 0.05f, 0f), new Vector3(1f, 0.1f, 0.5f), Palette.DarkStone);
                 Transform pivot = Build.Empty("Pivote", grave, new Vector3(0f, 0.1f, 0f));
                 pivot.localRotation = Quaternion.Euler(tiltX, 0f, tiltZ);
@@ -355,6 +426,31 @@ namespace GraveNight.EditorTools
                     refs.PostItPoints.Add(Build.Empty("PostIt_Lapida_" + i, refs.PostItContainer, new Vector3(p.x, 0.75f, p.y - 0.11f), 180f));
                 }
             }
+        }
+
+        /// <summary>
+        /// Lápida del tema: se escala a la altura elegida, se limita su planta a 1,3 × 0,9 m
+        /// (para no tapar pasillos ni puntos de objetos) y lleva un BoxCollider con su tamaño.
+        /// </summary>
+        private static bool PlaceGraveModel(GameObject source, Transform grave, float yaw, bool forPostIt, int index, LevelRefs refs)
+        {
+            GameObject model = Build.PlaceModel(source, "Modelo", grave, grave.position, yaw + Theme.giroModelos, Theme.alturaLapida);
+            if (model == null) return false;
+            Build.FitFootprint(model, grave.position, 1.3f, 0.9f);
+
+            Bounds bounds;
+            Build.TryGetBounds(model, out bounds);
+            BoxCollider box = grave.gameObject.AddComponent<BoxCollider>();
+            box.center = grave.InverseTransformPoint(bounds.center);
+            box.size = new Vector3(Mathf.Max(bounds.size.x, 0.2f), Mathf.Max(bounds.size.y, 0.2f), Mathf.Max(bounds.size.z, 0.15f));
+
+            if (forPostIt)
+            {
+                // Cara sur del modelo (las lápidas del post-it no se giran).
+                Vector3 point = new Vector3(grave.position.x, bounds.min.y + bounds.size.y * 0.55f, bounds.min.z - 0.012f);
+                refs.PostItPoints.Add(Build.Empty("PostIt_Lapida_" + index, refs.PostItContainer, point, 180f));
+            }
+            return true;
         }
 
         private static void BuildHidingSpots(Transform parent)
@@ -395,36 +491,125 @@ namespace GraveNight.EditorTools
             System.Random random = new System.Random(7);
             for (int i = 0; i < Layout.Trees.Length; i++)
             {
-                Transform tree = Build.Empty("ArbolSeco_" + (i + 1), trees, Layout.Trees[i], random.Next(0, 360));
-                float height = 3.6f + (float)random.NextDouble() * 1.6f;
-                Build.Prim(PrimitiveType.Cylinder, "Tronco", tree, new Vector3(0f, height * 0.5f, 0f), new Vector3(0.35f, height * 0.5f, 0.35f), Palette.Bark);
-                for (int b = 0; b < 4; b++)
-                {
-                    float y = height * (0.6f + 0.1f * b);
-                    float tilt = 35f + random.Next(0, 25);
-                    Vector3 euler = new Vector3(0f, b * 90f + random.Next(-20, 20), tilt);
-                    // La rama sale del tronco hacia fuera: se desplaza a lo largo de su propio eje.
-                    Vector3 offset = Quaternion.Euler(euler) * Vector3.up * 0.75f;
-                    Build.Prim(PrimitiveType.Cylinder, "Rama", tree, new Vector3(0f, y, 0f) + offset, new Vector3(0.1f, 0.8f, 0.1f), Palette.Bark, false, euler);
-                }
+                BuildTree(trees, "ArbolSeco_" + (i + 1), Layout.Trees[i], random, true);
             }
         }
 
-        private static void BuildLampPosts(Transform parent)
+        /// <summary>Árbol del tema (con un collider en el tronco) o árbol seco hecho con cilindros.</summary>
+        private static void BuildTree(Transform parent, string name, Vector3 position, System.Random random, bool withCollider)
         {
-            Transform lamps = Build.Empty("Farolas", parent, Vector3.zero);
-            LampPost(lamps, "FarolaVerja", new Vector3(-3.6f, 0f, -23.2f), 0f, new Color(0.7f, 0.8f, 1f), 5f, 10f);
-            LampPost(lamps, "FarolaCruce", new Vector3(2.6f, 0f, 2.6f), 180f, new Color(0.8f, 0.85f, 1f), 4f, 9f);
-            LampPost(lamps, "FarolaMausoleo", new Vector3(13.4f, 0f, 12.2f), 0f, new Color(1f, 0.7f, 0.4f), 4.5f, 9f);
+            Transform tree = Build.Empty(name, parent, position, random.Next(0, 360));
+
+            GameObject source = Theme != null ? SceneTheme.Pick(Theme.arboles, random) : null;
+            if (source != null)
+            {
+                float targetHeight = Theme.alturaArbol * (0.85f + 0.3f * (float)random.NextDouble());
+                GameObject model = Build.PlaceModel(source, "Modelo", tree, position, tree.eulerAngles.y + Theme.giroModelos, targetHeight);
+                if (model != null)
+                {
+                    if (withCollider)
+                    {
+                        CapsuleCollider trunk = tree.gameObject.AddComponent<CapsuleCollider>();
+                        trunk.radius = 0.35f;
+                        trunk.height = targetHeight;
+                        trunk.center = new Vector3(0f, targetHeight * 0.5f, 0f);
+                    }
+                    return;
+                }
+            }
+
+            float height = 3.6f + (float)random.NextDouble() * 1.6f;
+            Build.Prim(PrimitiveType.Cylinder, "Tronco", tree, new Vector3(0f, height * 0.5f, 0f), new Vector3(0.35f, height * 0.5f, 0.35f), Palette.Bark, withCollider);
+            for (int b = 0; b < 4; b++)
+            {
+                float y = height * (0.6f + 0.1f * b);
+                float tilt = 35f + random.Next(0, 25);
+                Vector3 euler = new Vector3(0f, b * 90f + random.Next(-20, 20), tilt);
+                // La rama sale del tronco hacia fuera: se desplaza a lo largo de su propio eje.
+                Vector3 offset = Quaternion.Euler(euler) * Vector3.up * 0.75f;
+                Build.Prim(PrimitiveType.Cylinder, "Rama", tree, new Vector3(0f, y, 0f) + offset, new Vector3(0.1f, 0.8f, 0.1f), Palette.Bark, false, euler);
+            }
         }
 
-        private static void LampPost(Transform parent, string name, Vector3 position, float yaw, Color color, float intensity, float range)
+        private static void InvisibleWall(Transform parent, string name, Vector3 position, Vector3 size)
+        {
+            GameObject wall = Build.Prim(PrimitiveType.Cube, name, parent, position, size, Palette.Wall);
+            wall.GetComponent<Renderer>().enabled = false;
+        }
+
+        /// <summary>
+        /// Tramo de verja entre a y b: con el modelo del tema repetido, o con murete de piedra,
+        /// postes y barrotes de hierro hechos con cubos.
+        /// </summary>
+        private static void FenceSegment(Transform parent, Vector3 a, Vector3 b)
+        {
+            Vector3 delta = b - a;
+            float length = delta.magnitude;
+            Vector3 direction = delta / length;
+            float yaw = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
+
+            if (Theme != null && Theme.valla != null && ThemeFence(parent, a, direction, length, yaw)) return;
+
+            Transform segment = Build.Empty("TramoVerja", parent, (a + b) * 0.5f, yaw);
+            Build.Prim(PrimitiveType.Cube, "Murete", segment, new Vector3(0f, 0.35f, 0f), new Vector3(0.6f, 0.7f, length), Palette.Wall, false);
+            Build.Prim(PrimitiveType.Cube, "Albardilla", segment, new Vector3(0f, 0.74f, 0f), new Vector3(0.7f, 0.08f, length), Palette.Stone, false);
+            Build.Prim(PrimitiveType.Cube, "BarraBaja", segment, new Vector3(0f, 1.0f, 0f), new Vector3(0.05f, 0.05f, length), Palette.Metal, false);
+            Build.Prim(PrimitiveType.Cube, "BarraAlta", segment, new Vector3(0f, 2.55f, 0f), new Vector3(0.05f, 0.05f, length), Palette.Metal, false);
+
+            int posts = Mathf.Max(2, Mathf.RoundToInt(length / 3f) + 1);
+            for (int i = 0; i < posts; i++)
+            {
+                float z = -length * 0.5f + length * i / (posts - 1);
+                Build.Prim(PrimitiveType.Cube, "Poste", segment, new Vector3(0f, 1.5f, z), new Vector3(0.22f, 3f, 0.22f), Palette.Wall, false);
+            }
+            int bars = Mathf.FloorToInt(length / 0.35f);
+            for (int i = 0; i < bars; i++)
+            {
+                float z = -length * 0.5f + 0.175f + i * 0.35f;
+                Build.Prim(PrimitiveType.Cube, "Barrote", segment, new Vector3(0f, 1.75f, z), new Vector3(0.035f, 2.05f, 0.035f), Palette.Metal, false);
+                Build.Prim(PrimitiveType.Cube, "Punta", segment, new Vector3(0f, 2.82f, z), new Vector3(0.05f, 0.05f, 0.05f), Palette.Metal, false, new Vector3(45f, 0f, 0f));
+            }
+        }
+
+        /// <summary>Repite el modelo de valla del tema a lo largo del tramo, girándolo según su lado largo.</summary>
+        private static bool ThemeFence(Transform parent, Vector3 start, Vector3 direction, float length, float yaw)
+        {
+            // Se mide una copia para saber cuánto ocupa un tramo y hacia qué eje es largo.
+            GameObject probe = Build.PlaceModel(Theme.valla, "Medida", null, Vector3.zero, 0f, Theme.alturaValla);
+            if (probe == null) return false;
+            Bounds bounds;
+            Build.TryGetBounds(probe, out bounds);
+            Object.DestroyImmediate(probe);
+
+            bool longAlongX = bounds.size.x >= bounds.size.z;
+            float piece = Mathf.Max(0.3f, longAlongX ? bounds.size.x : bounds.size.z);
+            float extraYaw = longAlongX ? -90f : 0f;
+
+            Transform segment = Build.Empty("TramoVallaTema", parent, Vector3.zero);
+            int count = Mathf.CeilToInt(length / piece);
+            for (int i = 0; i < count; i++)
+            {
+                Vector3 position = start + direction * Mathf.Min(length - piece * 0.5f, piece * (i + 0.5f));
+                Build.PlaceModel(Theme.valla, "Valla_" + (i + 1), segment, position, yaw + extraYaw + Theme.giroModelos, Theme.alturaValla);
+            }
+            return true;
+        }
+
+        private static void BuildLampPosts(Transform parent, LevelRefs refs)
+        {
+            Transform lamps = Build.Empty("Farolas", parent, Vector3.zero);
+            refs.LampLights.Add(LampPost(lamps, "FarolaVerja", new Vector3(-3.6f, 0f, -23.2f), 0f, new Color(0.7f, 0.8f, 1f), 5f, 10f));
+            refs.LampLights.Add(LampPost(lamps, "FarolaCruce", new Vector3(2.6f, 0f, 2.6f), 180f, new Color(0.8f, 0.85f, 1f), 4f, 9f));
+            refs.LampLights.Add(LampPost(lamps, "FarolaMausoleo", new Vector3(13.4f, 0f, 12.2f), 0f, new Color(1f, 0.7f, 0.4f), 4.5f, 9f));
+        }
+
+        private static Light LampPost(Transform parent, string name, Vector3 position, float yaw, Color color, float intensity, float range)
         {
             Transform lamp = Build.Empty(name, parent, position, yaw);
             Build.Prim(PrimitiveType.Cylinder, "Poste", lamp, new Vector3(0f, 1.6f, 0f), new Vector3(0.12f, 1.6f, 0.12f), Palette.Metal);
             Build.Prim(PrimitiveType.Cube, "Brazo", lamp, new Vector3(0.3f, 3.1f, 0f), new Vector3(0.6f, 0.06f, 0.06f), Palette.Metal, false);
             Build.Prim(PrimitiveType.Cube, "Farol", lamp, new Vector3(0.55f, 2.9f, 0f), new Vector3(0.25f, 0.35f, 0.25f), Palette.Lantern, false);
-            Build.PointLight("Luz", lamp, new Vector3(0.55f, 2.7f, 0f), color, intensity, range);
+            return Build.PointLight("Luz", lamp, new Vector3(0.55f, 2.7f, 0f), color, intensity, range);
         }
 
         /// <summary>Tejados y techo del tractor: la abuela no debe "ver" suelo ahí arriba.</summary>

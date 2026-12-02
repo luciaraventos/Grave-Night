@@ -35,7 +35,13 @@ namespace GraveNight.EditorTools
         public Props Ref(string field, Object value)
         {
             SerializedProperty p = Get(field);
-            if (p != null) p.objectReferenceValue = value;
+            if (p == null) return this;
+            p.objectReferenceValue = value;
+            if (value != null && p.objectReferenceValue == null)
+            {
+                SceneBuilderLog.Warn("El campo '" + field + "' de " + target.GetType().Name + " no acepta " +
+                                     value.GetType().FullName + " (tipos distintos).", target);
+            }
             return this;
         }
 
@@ -187,6 +193,78 @@ namespace GraveNight.EditorTools
             {
                 if (colliders[i].gameObject != root) Object.DestroyImmediate(colliders[i]);
             }
+        }
+
+        /// <summary>
+        /// Coloca una copia de un modelo de un paquete de assets: lo escala para que mida
+        /// targetHeight metros de alto (si es mayor que 0), lo apoya en el suelo (y = posición)
+        /// y le quita colliders y Rigidbody (la colisión la ponemos nosotros, con medidas conocidas).
+        /// Devuelve null si el modelo no tiene nada visible.
+        /// </summary>
+        public static GameObject PlaceModel(GameObject source, string name, Transform parent, Vector3 position,
+            float yaw, float targetHeight)
+        {
+            if (source == null) return null;
+            GameObject copy = Object.Instantiate(source);
+            copy.name = name;
+            Transform t = copy.transform;
+            if (parent != null) t.SetParent(parent, true);
+            t.position = position;
+            t.rotation = Quaternion.Euler(0f, yaw, 0f) * source.transform.rotation;
+
+            Collider[] colliders = copy.GetComponentsInChildren<Collider>(true);
+            for (int i = 0; i < colliders.Length; i++) Object.DestroyImmediate(colliders[i]);
+            Rigidbody[] bodies = copy.GetComponentsInChildren<Rigidbody>(true);
+            for (int i = 0; i < bodies.Length; i++) Object.DestroyImmediate(bodies[i]);
+
+            Bounds bounds;
+            if (!TryGetBounds(copy, out bounds))
+            {
+                Object.DestroyImmediate(copy);
+                return null;
+            }
+            if (targetHeight > 0f && bounds.size.y > 0.001f)
+            {
+                t.localScale = t.localScale * (targetHeight / bounds.size.y);
+                TryGetBounds(copy, out bounds);
+            }
+            // Apoyar en el suelo y centrar en el punto pedido.
+            t.position += new Vector3(position.x - bounds.center.x, position.y - bounds.min.y, position.z - bounds.center.z);
+            return copy;
+        }
+
+        /// <summary>
+        /// Si el modelo ocupa más de maxX × maxZ en planta, lo encoge (manteniendo proporciones)
+        /// y lo vuelve a apoyar en el suelo centrado en anchor.
+        /// </summary>
+        public static void FitFootprint(GameObject model, Vector3 anchor, float maxX, float maxZ)
+        {
+            Bounds bounds;
+            if (!TryGetBounds(model, out bounds)) return;
+            float factor = 1f;
+            if (bounds.size.x > maxX) factor = Mathf.Min(factor, maxX / bounds.size.x);
+            if (bounds.size.z > maxZ) factor = Mathf.Min(factor, maxZ / bounds.size.z);
+            if (factor >= 1f) return;
+
+            Transform t = model.transform;
+            t.localScale = t.localScale * factor;
+            TryGetBounds(model, out bounds);
+            t.position += new Vector3(anchor.x - bounds.center.x, anchor.y - bounds.min.y, anchor.z - bounds.center.z);
+        }
+
+        /// <summary>Caja que envuelve todo lo visible de un objeto (en coordenadas del mundo).</summary>
+        public static bool TryGetBounds(GameObject root, out Bounds bounds)
+        {
+            Renderer[] renderers = root.GetComponentsInChildren<Renderer>();
+            bounds = new Bounds(root.transform.position, Vector3.zero);
+            bool found = false;
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                if (renderers[i] is ParticleSystemRenderer) continue;
+                if (!found) { bounds = renderers[i].bounds; found = true; }
+                else bounds.Encapsulate(renderers[i].bounds);
+            }
+            return found;
         }
 
         public static T LoadOrCreateAsset<T>(string path, System.Action<T> initialize) where T : ScriptableObject

@@ -80,6 +80,12 @@ namespace GraveNight.EditorTools
                 Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
                 GameAssets assets = GameAssetFactory.LoadOrCreate();
 
+                // Tema visual: si tiene modelos o materiales, sustituyen a las primitivas.
+                SceneTheme theme = SceneTheme.LoadOrCreate();
+                Palette.ApplyTheme(theme);
+                LevelBuilder.Theme = theme;
+                UIBuilder.ExtraCredits = theme.HasAnything ? theme.creditos : "";
+
                 Progress("Iluminación y niebla…", 0.25f);
                 SetupEnvironment();
 
@@ -92,7 +98,15 @@ namespace GraveNight.EditorTools
                 Transform grannySpawn = Build.Empty("SpawnAbuela", spawns, Layout.GrannySpawn, Layout.GrannySpawnYaw);
                 PlayerController player = CharacterBuilder.BuildPlayer(assets, playerSpawn);
                 PatrolRoute route = CharacterBuilder.BuildPatrolRoute();
-                CharacterBuilder.BuildGranny(assets, player, route, grannySpawn);
+                GrannyBrain granny = CharacterBuilder.BuildGranny(assets, player, route, grannySpawn);
+
+                Progress("Ambiente: postprocesado, niebla y luces…", 0.55f);
+                Atmosphere.BuildPostProcessing(player.GetComponentInChildren<Camera>());
+                Atmosphere.BuildGroundMist();
+                for (int i = 0; i < level.LampLights.Count; i++) Atmosphere.AddFlicker(level.LampLights[i], 0.35f, 7f, 0.15f);
+                Atmosphere.AddFlicker(level.HutLight, 0.15f, 3f, 0.02f);
+                Atmosphere.AddFlicker(level.CandleLight, 0.35f, 12f, 0f);
+                Atmosphere.AddFlicker(granny.GetComponentInChildren<Light>(), 0.25f, 8f, 0.05f);
 
                 Progress("Gestores y objetos…", 0.6f);
                 BuildManagers();
@@ -169,7 +183,7 @@ namespace GraveNight.EditorTools
             moon.shadowStrength = 0.85f;
 
             RenderSettings.sun = moon;
-            RenderSettings.skybox = null;
+            Atmosphere.SetupSky();
             RenderSettings.ambientMode = AmbientMode.Flat;
             RenderSettings.ambientLight = new Color(0.06f, 0.065f, 0.085f);
             RenderSettings.fog = true;
@@ -250,7 +264,13 @@ namespace GraveNight.EditorTools
                     Transform folder = Build.Empty(data.Label, pointsRoot, Vector3.zero);
                     SerializedProperty element = array.GetArrayElementAtIndex(g);
                     element.FindPropertyRelative("label").stringValue = data.Label;
-                    element.FindPropertyRelative("prefab").objectReferenceValue = data.Prefab;
+                    SerializedProperty prefabField = element.FindPropertyRelative("prefab");
+                    prefabField.objectReferenceValue = data.Prefab;
+                    if (data.Prefab != null && prefabField.objectReferenceValue == null)
+                    {
+                        SceneBuilderLog.Warn("El ItemSpawner no acepta el prefab '" + data.Label + "': el tipo del campo no es " +
+                                             "GraveNight.Interaction.Pickup. Revisa los 'using' de ItemSpawner.cs.", spawner);
+                    }
                     element.FindPropertyRelative("count").intValue = data.Count;
 
                     SerializedProperty points = element.FindPropertyRelative("candidatePoints");

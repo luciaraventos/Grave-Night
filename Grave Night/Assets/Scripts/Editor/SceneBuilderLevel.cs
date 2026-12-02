@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using GraveNight.Interaction;
 using Unity.AI.Navigation;
 using UnityEditor;
 using UnityEngine;
@@ -7,6 +6,10 @@ using UnityEngine.AI;
 
 namespace GraveNight.EditorTools
 {
+    // Dentro del namespace para que tengan prioridad sobre scripts de la plantilla sin namespace
+    // (la plantilla de Unity trae, por ejemplo, su propia clase "Pickup").
+    using GraveNight.Interaction;
+
     /// <summary>
     /// Plano del cementerio (en metros, origen en el centro, +Z = norte).
     /// La verja está al sur, el mausoleo al noreste, la caseta del guarda

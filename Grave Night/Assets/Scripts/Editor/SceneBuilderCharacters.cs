@@ -1,15 +1,18 @@
 using System.Collections.Generic;
-using GraveNight.AI;
-using GraveNight.Interaction;
-using GraveNight.Items;
-using GraveNight.Player;
-using GraveNight.Weapons;
 using UnityEngine;
 using UnityEngine.AI;
 using UnityEngine.InputSystem;
 
 namespace GraveNight.EditorTools
 {
+    // Dentro del namespace para que tengan prioridad sobre scripts de la plantilla sin namespace
+    // (la plantilla de Unity trae, por ejemplo, su propia clase "Pickup").
+    using GraveNight.AI;
+    using GraveNight.Interaction;
+    using GraveNight.Items;
+    using GraveNight.Player;
+    using GraveNight.Weapons;
+
     /// <summary>Monta al jugador (primera persona) y a la abuela (NavMeshAgent + sensores).</summary>
     internal static class CharacterBuilder
     {

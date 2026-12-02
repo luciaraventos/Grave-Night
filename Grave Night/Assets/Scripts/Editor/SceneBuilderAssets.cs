@@ -1,16 +1,19 @@
 using System.Collections.Generic;
 using System.IO;
-using GraveNight.AI;
-using GraveNight.Interaction;
-using GraveNight.Items;
-using GraveNight.Player;
-using GraveNight.Weapons;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace GraveNight.EditorTools
 {
+    // Dentro del namespace para que tengan prioridad sobre scripts de la plantilla sin namespace
+    // (la plantilla de Unity trae, por ejemplo, su propia clase "Pickup").
+    using GraveNight.AI;
+    using GraveNight.Interaction;
+    using GraveNight.Items;
+    using GraveNight.Player;
+    using GraveNight.Weapons;
+
     /// <summary>
     /// Referencias a todos los assets que necesita la escena (materiales, datos,
     /// prefabs y controles). Las crea GameAssets.LoadOrCreate().
@@ -120,14 +123,14 @@ namespace GraveNight.EditorTools
             a.Urn = Weapon("Urna", WeaponType.Urn, "Urna", 1, 0.5f, true, 6f, 0f, 2f, 15f, urn, 12f, 0.2f);
             a.HighHeel = Weapon("Tacon", WeaponType.HighHeel, "Tacón", 1, 0.5f, true, 1.5f, 0f, 1f, 12f, heel, 14f, 0.15f);
 
-            a.BatteryPickup = PickupPrefab("Pila", BuildBatteryPickup, a);
-            a.ArrowPickup = PickupPrefab("FlechaSuelta", BuildArrowPickup, a);
-            a.GateKeyPickup = PickupPrefab("LlaveVerja", BuildGateKeyPickup, a);
-            a.TractorKeyPickup = PickupPrefab("LlaveTractor", BuildTractorKeyPickup, a);
-            a.BatPickup = PickupPrefab("ArmaBate", BuildBatPickup, a);
-            a.BowPickup = PickupPrefab("ArmaArco", BuildBowPickup, a);
-            a.UrnPickup = PickupPrefab("ArmaUrna", BuildUrnPickup, a);
-            a.HighHeelPickup = PickupPrefab("ArmaTacon", BuildHeelPickup, a);
+            a.BatteryPickup = PickupPrefab<BatteryPickup>("Pila", BuildBatteryPickup, a);
+            a.ArrowPickup = PickupPrefab<ArrowPickup>("FlechaSuelta", BuildArrowPickup, a);
+            a.GateKeyPickup = PickupPrefab<KeyPickup>("LlaveVerja", BuildGateKeyPickup, a);
+            a.TractorKeyPickup = PickupPrefab<KeyPickup>("LlaveTractor", BuildTractorKeyPickup, a);
+            a.BatPickup = PickupPrefab<WeaponPickup>("ArmaBate", BuildBatPickup, a);
+            a.BowPickup = PickupPrefab<WeaponPickup>("ArmaArco", BuildBowPickup, a);
+            a.UrnPickup = PickupPrefab<WeaponPickup>("ArmaUrna", BuildUrnPickup, a);
+            a.HighHeelPickup = PickupPrefab<WeaponPickup>("ArmaTacon", BuildHeelPickup, a);
 
             AssetDatabase.SaveAssets();
             return a;
@@ -147,7 +150,7 @@ namespace GraveNight.EditorTools
             bool discardWhenEmpty, float stun, float range, float useNoise, float impactNoise,
             Projectile projectile, float speed, float arc)
         {
-            return Build.LoadOrCreateAsset<WeaponData>(SceneBuilder.WeaponsFolder + "/" + file + ".asset", data =>
+            WeaponData weapon = Build.LoadOrCreateAsset<WeaponData>(SceneBuilder.WeaponsFolder + "/" + file + ".asset", data =>
             {
                 new Props(data)
                     .Enum("type", (int)type)
@@ -164,14 +167,21 @@ namespace GraveNight.EditorTools
                     .Float("throwArc", arc)
                     .Apply();
             });
+
+            // Si el arma ya existía pero perdió su proyectil (prefab recreado), se vuelve a enlazar.
+            if (projectile != null && weapon.ProjectilePrefab == null)
+            {
+                new Props(weapon).Ref("projectilePrefab", projectile).Apply();
+                EditorUtility.SetDirty(weapon);
+            }
+            return weapon;
         }
 
         // ------------------------------------------------------------- Proyectiles
 
         private static Projectile ProjectilePrefab(string name, System.Func<GameObject> build)
         {
-            GameObject prefab = Build.LoadOrBuildPrefab(SceneBuilder.ProjectilesFolder + "/" + name + ".prefab", build);
-            return prefab.GetComponent<Projectile>();
+            return Build.LoadOrBuildPrefab<Projectile>(SceneBuilder.ProjectilesFolder + "/" + name + ".prefab", build);
         }
 
         private static GameObject ProjectileRoot(string name, float mass)
@@ -217,10 +227,10 @@ namespace GraveNight.EditorTools
 
         // ------------------------------------------------------ Objetos recogibles
 
-        private static Pickup PickupPrefab(string name, System.Func<GameAssets, GameObject> build, GameAssets assets)
+        /// <summary>Se busca el script concreto (BatteryPickup, KeyPickup...), no la clase base Pickup.</summary>
+        private static T PickupPrefab<T>(string name, System.Func<GameAssets, GameObject> build, GameAssets assets) where T : Pickup
         {
-            GameObject prefab = Build.LoadOrBuildPrefab(SceneBuilder.PickupsFolder + "/" + name + ".prefab", () => build(assets));
-            return prefab.GetComponent<Pickup>();
+            return Build.LoadOrBuildPrefab<T>(SceneBuilder.PickupsFolder + "/" + name + ".prefab", () => build(assets));
         }
 
         /// <summary>

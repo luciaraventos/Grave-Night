@@ -1,12 +1,4 @@
 using System.Collections.Generic;
-using GraveNight.AI;
-using GraveNight.Audio;
-using GraveNight.Core;
-using GraveNight.Interaction;
-using GraveNight.Items;
-using GraveNight.Level;
-using GraveNight.Player;
-using GraveNight.UI;
 using TMPro;
 using Unity.AI.Navigation;
 using UnityEditor;
@@ -19,6 +11,17 @@ using UnityEngine.SceneManagement;
 
 namespace GraveNight.EditorTools
 {
+    // Dentro del namespace para que tengan prioridad sobre scripts de la plantilla sin namespace
+    // (la plantilla de Unity trae, por ejemplo, su propia clase "Pickup").
+    using GraveNight.AI;
+    using GraveNight.Audio;
+    using GraveNight.Core;
+    using GraveNight.Interaction;
+    using GraveNight.Items;
+    using GraveNight.Level;
+    using GraveNight.Player;
+    using GraveNight.UI;
+
     /// <summary>
     /// Herramienta de Editor (no forma parte del juego ni del UML): construye la escena
     /// "CementerioMain" completa con todos los objetos, assets y referencias conectadas.
@@ -111,7 +114,7 @@ namespace GraveNight.EditorTools
                 EditorUtility.ClearProgressBar();
                 Debug.LogException(e);
                 EditorUtility.DisplayDialog("Grave Night", "Error al construir la escena:\n\n" + e.Message +
-                                            "\n\nMándale a Claude el error completo de la Consola.", "Vale");
+                                            "\n\nRevisa el error completo en la Consola.", "Vale");
                 return;
             }
             finally

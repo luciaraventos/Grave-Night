@@ -201,18 +201,69 @@ namespace GraveNight.EditorTools
         }
 
         /// <summary>
-        /// Devuelve el prefab si ya existe (así se respetan los cambios que hayáis hecho);
-        /// si no, lo construye con la función dada y lo guarda.
+        /// Devuelve el componente T del prefab si ya existe y está bien (así se respetan los cambios
+        /// que hayáis hecho). Si no existe, o se guardó con el script perdido ("Missing script"),
+        /// lo construye de nuevo con la función dada y lo guarda.
         /// </summary>
-        public static GameObject LoadOrBuildPrefab(string path, System.Func<GameObject> build)
+        /// <summary>
+        /// Busca en la raíz un componente que sea T o herede de T. Se recorren los componentes
+        /// uno a uno porque GetComponent con una clase base abstracta (Pickup) puede devolver
+        /// null en un prefab recién guardado aunque el componente esté.
+        /// </summary>
+        public static T FindComponent<T>(GameObject root) where T : Component
+        {
+            T direct = root.GetComponent<T>();
+            if (direct != null) return direct;
+
+            Component[] components = root.GetComponents<Component>();
+            for (int i = 0; i < components.Length; i++)
+            {
+                T match = components[i] as T;
+                if (match != null) return match;
+            }
+            return null;
+        }
+
+        private static string DescribeComponents(GameObject root)
+        {
+            if (root == null) return "(prefab nulo)";
+            Component[] components = root.GetComponents<Component>();
+            string text = "";
+            for (int i = 0; i < components.Length; i++)
+            {
+                if (i > 0) text += ", ";
+                text += components[i] == null ? "Missing script" :
+                    components[i].GetType().FullName + " [" + components[i].GetType().Assembly.GetName().Name + "]";
+            }
+            return text;
+        }
+
+        public static T LoadOrBuildPrefab<T>(string path, System.Func<GameObject> build) where T : Component
         {
             GameObject existing = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-            if (existing != null) return existing;
+            if (existing != null)
+            {
+                T found = FindComponent<T>(existing);
+                if (found != null) return found;
+                SceneBuilderLog.Info("El prefab " + path + " había perdido su script " + typeof(T).Name + ": se vuelve a crear.");
+                AssetDatabase.DeleteAsset(path);
+            }
 
             GameObject temp = build();
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(temp, path);
             Object.DestroyImmediate(temp);
-            return prefab;
+
+            // Se recarga el asset desde disco por si el objeto devuelto aún no está completo.
+            if (prefab == null) prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            T component = prefab != null ? FindComponent<T>(prefab) : null;
+            if (component == null)
+            {
+                throw new System.InvalidOperationException(
+                    "El prefab " + path + " no tiene el script " + typeof(T).Name + " (" + typeof(T).Assembly.GetName().Name + "). " +
+                    "Componentes que ve Unity: " + DescribeComponents(prefab) +
+                    ". Cierra Unity, vuelve a abrirlo (sin darle a Play) y ejecuta otra vez el menú.");
+            }
+            return component;
         }
     }
 }

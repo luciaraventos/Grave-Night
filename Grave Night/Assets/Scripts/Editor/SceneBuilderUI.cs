@@ -1,5 +1,3 @@
-using GraveNight.Items;
-using GraveNight.UI;
 using TMPro;
 using UnityEditor;
 using UnityEngine;
@@ -9,6 +7,11 @@ using UnityEngine.UI;
 
 namespace GraveNight.EditorTools
 {
+    // Dentro del namespace para que tengan prioridad sobre scripts de la plantilla sin namespace
+    // (la plantilla de Unity trae, por ejemplo, su propia clase "Pickup").
+    using GraveNight.Items;
+    using GraveNight.UI;
+
     /// <summary>
     /// Monta el Canvas con las 7 pantallas de la carpeta UI y las conecta al UIManager.
     /// Orden de dibujo (de abajo arriba): HUD, Pausa, Candado, Nota, Captura, Final, Menú.
